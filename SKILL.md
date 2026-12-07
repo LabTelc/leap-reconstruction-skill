@@ -1,31 +1,30 @@
 ---
 name: leap-reconstruction
-description: Reconstructs CT volumes from X-ray projections with the LEAP library through the RekoSoft pipeline (reconstruction JSON + reconstruction_cli.py). Use it whenever the user wants to reconstruct a CT/micro-CT scan, turn a folder of projections into a volume or slices, write or fix a reconstruction JSON, find the centre of rotation or detector tilt, choose or tune a reconstruction algorithm (FBP, FDK, SIRT, RWLS, ASDPOCS, ...), reconstruct a helical scan, or diagnose artefacts (doubled edges, streaks, rings, cupping, blur) in a reconstruction — even if they don't mention LEAP or RekoSoft by name.
+description: Reconstructs CT volumes from X-ray projections with the LEAP library, using a bundled pipeline driven by a reconstruction JSON (RekoSoft's format). Use it whenever the user wants to reconstruct a CT/micro-CT scan, turn a folder of projections into a volume or slices, write or fix a reconstruction JSON, find the centre of rotation or detector tilt, choose or tune a reconstruction algorithm (FBP, FDK, SIRT, RWLS, ASDPOCS, ...), reconstruct a helical scan, or diagnose artefacts (doubled edges, streaks, rings, cupping, blur) in a reconstruction — even if they don't mention LEAP or RekoSoft by name.
 ---
 
-# CT reconstruction with LEAP (RekoSoft)
+# CT reconstruction with LEAP
 
-RekoSoft wraps LEAP (and TIGRE/ASTRA) in a pipeline driven by one JSON file: loading and calibrating the
-projections, -log conversion, corrections, geometry, ROI, chunked GPU reconstruction (also helical and distributed
-over GPU workers) and writing 16-bit or float32 TIFF slices. Prefer this pipeline over hand-written LEAP scripts: it
-already handles the details that make ad-hoc scripts wrong (angle order and rotation direction, detector centre
-conventions, helix offsets, memory). Write raw LEAP code only when the user explicitly wants it, and then read
-`references/leap-python.md` first.
+The skill bundles a LEAP reconstruction pipeline (`scripts/reconstruct.py` and the `scripts/leaprecon` package,
+derived from RekoSoft) driven by one JSON file: loading and calibrating the projections, -log conversion,
+corrections, geometry, ROI, chunked GPU reconstruction (also helical, and larger than RAM) and writing 16-bit or
+float32 TIFF slices. Prefer it over hand-written LEAP scripts: it already handles the details that make ad-hoc
+scripts wrong (angle order and rotation direction, detector centre conventions, helix offsets, memory). Write raw
+LEAP code only when the user explicitly wants it, and then read `references/leap-python.md` first.
 
 ## Environment
 
-- Run the commands from the RekoSoft repository root (the folder with `reconstruction_cli.py`; the current
-  directory, or `REKOSOFT_ROOT` if it is set — if neither, ask the user where RekoSoft is). Run Python through the
-  conda env: `conda run -n Rekosoft python <script> ...`.
 - `<skill>` below is this skill's own directory (the base directory shown when the skill loads, e.g.
-  `<repo>/.claude/skills/leap-reconstruction` or `~/.claude/skills/leap-reconstruction`); use its absolute path. The
-  bundled scripts find the RekoSoft repository themselves (current directory, `REKOSOFT_ROOT`, or the folders above
-  the skill).
+  `~/.claude/skills/leap-reconstruction`); use its absolute path. The scripts need nothing else from the skill folder
+  and can run from any current directory (the data folder is a good one).
+- Run them with the Python that has LEAP: by default the conda env `leap` from the README
+  (`conda run -n leap python <skill>/scripts/...`). If that env does not exist, find the one where
+  `python -c "import leapctype"` works, or ask the user; the README says how to install it.
 - A CUDA GPU is needed for reconstruction and for the geometry estimation.
 - For multi-line Python, write a script file rather than a shell heredoc (Git Bash mangles them on Windows).
-- Reference for every JSON key: `utils/ReconstructionDictionaryDescription.md`; the full schema with every
-  algorithm's parameters and defaults: `python reconstruction_cli.py --print-schema`. Read the description when you
-  need a key that is not covered below.
+- Reference for every JSON key: `references/config-reference.md`; the full schema with every algorithm's parameters
+  and defaults: `python <skill>/scripts/reconstruct.py --print-schema`. Read the reference when you need a key that is
+  not covered below.
 
 ## Workflow
 
@@ -64,7 +63,7 @@ python <skill>/scripts/new_config.py <folder> -o scan.json --sod 120 --sdd 800 -
 
 It writes LEAP FBP over the full field of view with the natural voxel size (pixel / magnification), prints the
 volume size (for a helix also the grid height) and validates the result. For a hand-written or edited JSON, check it with
-`python reconstruction_cli.py scan.json --validate-only` (exit 2 = invalid; the messages say what to fix).
+`python <skill>/scripts/reconstruct.py scan.json --validate-only` (exit 2 = invalid; the messages say what to fix).
 
 ### 3. Find the centre of rotation
 
@@ -94,7 +93,7 @@ value (`--write` stores the best in the JSON). Start coarse (steps of a few pixe
 Reconstruct a thin slab before the whole volume — seconds instead of minutes — and look at it:
 
 ```
-python reconstruction_cli.py scan.json -o preview --set "Result.ROI.z=[Z0,Z1]"
+python <skill>/scripts/reconstruct.py scan.json -o preview --set "Result.ROI.z=[Z0,Z1]"
 python <skill>/scripts/inspect_volume.py preview
 ```
 
@@ -112,7 +111,7 @@ preview is right, then write the changes into the JSON.
 ### 5. Full reconstruction
 
 ```
-python reconstruction_cli.py scan.json -o <output folder> --log-file <output folder>/reconstruction.log
+python <skill>/scripts/reconstruct.py scan.json -o <output folder> --log-file <output folder>/reconstruction.log
 ```
 
 - Slices are written as `slice_NNNN.tif`; the effective configuration is saved next to them as
@@ -122,7 +121,8 @@ python reconstruction_cli.py scan.json -o <output folder> --log-file <output fol
   material of interest is not crushed. Float32 keeps the attenuation values (1/mm).
 - GPU out of memory: `--chunk-slices 32` (default 100). Projections and volume larger than RAM go to scratch files
   automatically (`--storage auto`).
-- GPU workers on the LAN: `--cluster cluster.json` or `--workers host1,host2,local` (see `docker/README.md`).
+- Spreading one reconstruction over several GPU computers is not part of this skill; RekoSoft
+  (https://github.com/LabTelc/RecoSoft) does it with the same JSON.
 - Exit codes: 0 done, 1 failed (the log says why), 2 invalid configuration, 130 cancelled.
 - Long runs: start them in the background and report the output folder; check the log for "Progress".
 
@@ -143,7 +143,8 @@ algorithm, value range, run time, and every assumption you made (geometry taken 
   same time it can look like a centre problem.
 - `Approach.Log: true` = the images are intensities (converted with -log after calibration). Calibration `Filters`
   keys: `"-1"` dark, `"0"` bright; `FF` needs both, `Bright` only `"0"`.
-- Relative paths in the JSON are resolved against the JSON's folder by the CLI.
+- Relative paths in the JSON (projections, calibration files, `Result.TempFolder`) are resolved against the JSON's
+  folder by `reconstruct.py`.
 - Helix: `HelicalPitch` is mm per turn, positive when later projections (file order) see higher slice indices,
   i.e. the source moves up relative to the sample — the sample (stage) moves **down** during the scan — whatever the
   rotation direction. Vendors' "up/down" and flipped detectors make the sign easy to get wrong, so unless it is
@@ -152,9 +153,10 @@ algorithm, value range, run time, and every assumption you made (geometry taken 
   doubled or repeating structures and a clearly lower score. The log prints LEAP's pitch in mm/rad, whose sign also
   includes the rotation direction (it is negative for a positive JSON pitch with counterclockwise rotation) — that
   is expected, not an error.
-- LEAP FBP is exact for a helix; TIGRE/ASTRA FDK only approximate it; iterative algorithms reconstruct the whole
-  scanned height in one piece (memory!).
-- ASTRA FDK needs cubic voxels. LEAP `W` weight files are not supported (leave `null`).
+- LEAP FBP is exact for a helix; iterative algorithms reconstruct the whole scanned height in one piece (memory!).
+- Only `Approach.Library: "LEAP"` runs here. A JSON from the RekoSoft GUI with TIGRE/ASTRA, `BHC` calibration or
+  dictionary denoising is rejected with a message; switch it to a LEAP algorithm (FBP for FDK) or use RekoSoft.
+  LEAP `W` weight files are not supported (leave `null`).
 
 ## Choosing the algorithm
 
@@ -182,15 +184,16 @@ algorithm's defaults).
 | Whole volume blurred or the wrong size | wrong SOD/SDD/pixel size | recheck the metadata; voxel size follows from them |
 | Concentric rings | defective/miscalibrated detector pixels | `Options.RingArtifacts` (`Fast`), bad pixel map |
 | Isolated bright/dark streaks | outlier pixels, metal | `Options.Corrections` `Outlier correction` |
-| Bright rim, dark centre (cupping) | beam hardening | calibration `BHC` with filter images |
+| Bright rim, dark centre (cupping) | beam hardening | not corrected here: tell the user (RekoSoft's `BHC` calibration with filter images, or a pre-filtered/lower-kV scan) |
 | Volume negative / inverted | `Log` wrong, or bright/dark swapped | check the value range of a projection |
 | Strong noise, streaks between objects | too few views / photon noise | iterative algorithm with TV, or `rampFilter` 2 |
 | Only part of the object, sharp circular cut | field of view or ROI too small | enlarge `Result.ROI`; `offsetScan`/`truncatedScan` |
 | Helix: slices repeat or shear | pitch sign or value wrong | `sweep.py --param Geometry.HelicalPitch --values P -P`; recheck mm/turn |
 | Unsure which value of any parameter is right | — | `sweep.py` over a few values on a preview slab, then look at the PNGs |
 
-## Using the GUI
+## RekoSoft GUI
 
-The same JSON loads in the RekoSoft reconstruction dialog ("Load parameters"), and the dialog's "Save parameters"
-writes one for the CLI. Mention this when the user would rather tune parameters interactively (previews of
-projections, sinograms and slices).
+The JSON is RekoSoft's format: it loads in the RekoSoft reconstruction dialog ("Load parameters"), and the dialog's
+"Save parameters" writes one that runs here. Mention this when the user would rather tune parameters interactively
+(previews of projections, sinograms and slices), or needs TIGRE/ASTRA, beam-hardening correction or distributed
+reconstruction.

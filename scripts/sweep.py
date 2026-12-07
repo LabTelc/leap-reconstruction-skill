@@ -3,7 +3,7 @@
     python sweep.py scan.json --param Geometry.h_offset --values 0 0.5 1 1.5 2 --slab 70 76
     python sweep.py scan.json --param Geometry.HelicalPitch --values 6 -6 --slab 70 76
 
-Each value is reconstructed with reconstruction_cli.py (ROI z = --slab, everything else from the JSON) into
+Each value is reconstructed with reconstruct.py (ROI z = --slab, everything else from the JSON) into
 <workdir>/<value>/, scored, and an overview PNG of its middle slice is written next to it. Sharpness = mean squared
 gradient of the slab divided by its squared mean absolute value (scale-free): a wrong centre of rotation, tilt or
 pitch doubles and smears edges, which lowers it. The best value is printed last; with --write it is stored in the
@@ -19,12 +19,10 @@ import shutil
 import subprocess
 import sys
 
-import _rekosoft  # noqa: F401 - puts the repository on sys.path
-
 import numpy as np
 import tifffile
 
-from _rekosoft import REPO
+HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def sharpness(volume):
@@ -56,15 +54,15 @@ def main():
     config = os.path.abspath(args.config)
     workdir = args.workdir or os.path.join(os.path.dirname(config), "sweep_" + args.param.split(".")[-1])
     os.makedirs(workdir, exist_ok=True)
-    here = os.path.dirname(os.path.abspath(__file__))
+
     results = []
     for text in args.values:
         value = parse_value(text)
         out = os.path.join(workdir, str(value))
         shutil.rmtree(out, ignore_errors=True)
-        cmd = [sys.executable, os.path.join(REPO, "reconstruction_cli.py"), config, "-o", out, "-q",
+        cmd = [sys.executable, os.path.join(HERE, "reconstruct.py"), config, "-o", out, "-q",
                "--set", f"{args.param}={json.dumps(value)}", "--set", f"Result.ROI.z={json.dumps(args.slab)}"]
-        run = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True)
+        run = subprocess.run(cmd, capture_output=True, text=True)
         if run.returncode != 0:
             print(f"{args.param} = {value}: reconstruction failed (exit {run.returncode})\n{run.stderr[-2000:]}")
             continue
@@ -72,8 +70,8 @@ def main():
         volume = np.stack([tifffile.imread(f) for f in files])
         score = sharpness(volume)
         png = os.path.join(workdir, f"{args.param.split('.')[-1]}_{value}.png")
-        subprocess.run([sys.executable, os.path.join(here, "inspect_volume.py"), out, "--png", png],
-                       cwd=REPO, capture_output=True)
+        subprocess.run([sys.executable, os.path.join(HERE, "inspect_volume.py"), out, "--png", png],
+                       capture_output=True)
         if not args.keep:
             shutil.rmtree(out, ignore_errors=True)
         results.append((score, value, png))

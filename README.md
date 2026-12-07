@@ -1,8 +1,9 @@
 # leap-reconstruction: a Claude Code skill for CT reconstruction with LEAP
 
 This [Claude Code](https://claude.com/claude-code) skill teaches Claude to reconstruct CT and micro-CT scans with
-[LEAP](https://github.com/LLNL/LEAP) through the [RekoSoft](https://github.com/LabTelc/RecoSoft) pipeline. Claude
-works through these steps:
+[LEAP](https://github.com/LLNL/LEAP). It is standalone: it bundles a small LEAP reconstruction pipeline (derived from
+[RekoSoft](https://github.com/LabTelc/RecoSoft)) and needs nothing but LEAP and a few Python packages. Claude works
+through these steps:
 
 1. Inspect a folder of projections.
 2. Write the reconstruction JSON.
@@ -11,7 +12,8 @@ works through these steps:
 5. Run the full reconstruction.
 6. Report the result, or diagnose artefacts.
 
-Cone-beam and helical scans are covered, and reconstructions can be spread over GPU workers on the network.
+Cone-beam and helical scans are covered, with flat-field calibration, outlier/bad-pixel, ring and deblur corrections,
+all LEAP algorithms (FBP and the iterative ones), and data larger than the RAM.
 
 Claude loads the skill by itself when a request is about CT reconstruction, for example:
 
@@ -22,8 +24,12 @@ Claude loads the skill by itself when a request is about CT reconstruction, for 
 ```
 leap-reconstruction/
 ├── SKILL.md                    workflow, conventions, algorithm choice, artefact diagnosis (what Claude reads)
-├── references/leap-python.md   raw LEAP API, only for hand-written LEAP scripts
+├── references/
+│   ├── config-reference.md     every key of the reconstruction JSON
+│   └── leap-python.md          raw LEAP API, only for hand-written LEAP scripts
 └── scripts/
+    ├── reconstruct.py          reconstruction JSON -> TIFF slices (validate, overrides, chunking, storage)
+    ├── leaprecon/              the pipeline: config/schema, geometry, loading, corrections, LEAP, export
     ├── new_config.py           projection folder -> reconstruction JSON (or --inspect)
     ├── estimate_geometry.py    centre of rotation / detector tilt with LEAP, optionally written to the JSON
     ├── sweep.py                reconstruct a slab per parameter value, rank by sharpness (helix centre, pitch sign)
@@ -34,73 +40,67 @@ leap-reconstruction/
 
 - A computer with an NVIDIA GPU (CUDA).
 - [Claude Code](https://claude.com/claude-code): the CLI, the desktop app or an IDE extension.
-- RekoSoft, branch `new_gui` (it has the `reconstruction_cli.py` that the skill drives):
+- A Python environment with LEAP 1.26 (`leapct`) and numpy, scipy, tifffile, imageio and pillow. LEAP is compiled
+  during the install and needs the CUDA toolkit and a C++ compiler (Visual Studio Build Tools on Windows); see
+  [LEAP's install instructions](https://github.com/LLNL/LEAP) if the build fails. With conda:
 
   ```
-  git clone -b new_gui https://github.com/LabTelc/RecoSoft.git RekoSoft
+  conda create -n leap -c conda-forge python=3.12 numpy scipy tifffile imageio pillow
+  conda activate leap
+  git clone --branch v1.26 https://github.com/LLNL/LEAP.git
+  pip install -v --no-deps ./LEAP
   ```
 
-- RekoSoft's `Rekosoft` conda environment with LEAP 1.26, TIGRE and ASTRA, set up as described in RekoSoft's
-  `conda-env.md`. Check it from the RekoSoft folder:
+  `--no-deps` keeps pip from pulling in PyTorch, which the skill does not need. Check the environment:
 
   ```
-  conda run -n Rekosoft python reconstruction_cli.py --help
+  conda run -n leap python -c "import leapctype; print('LEAP OK')"
   ```
+
+  The skill tells Claude to use the conda env `leap`. If you use another environment, tell Claude its name (or put
+  it in your `CLAUDE.md`).
 
 ## Install
 
-Choose one of the two options.
-
-**A. For one RekoSoft checkout (project skill).** Clone the skill into the checkout. Claude Code picks it up when you
-start it in the RekoSoft folder, and the scripts find RekoSoft by themselves:
-
-```
-cd RekoSoft
-git clone https://github.com/LabTelc/leap-reconstruction-skill.git .claude/skills/leap-reconstruction
-```
-
-**B. For all your projects (personal skill).** Clone the skill into your personal skills folder and tell it where
-RekoSoft is.
+Clone the skill into your personal skills folder (for all your projects):
 
 Windows (PowerShell):
 
 ```powershell
 git clone https://github.com/LabTelc/leap-reconstruction-skill.git $HOME\.claude\skills\leap-reconstruction
-[Environment]::SetEnvironmentVariable("REKOSOFT_ROOT", "C:\path\to\RekoSoft", "User")
 ```
 
 Linux / macOS:
 
 ```bash
 git clone https://github.com/LabTelc/leap-reconstruction-skill.git ~/.claude/skills/leap-reconstruction
-echo 'export REKOSOFT_ROOT=/path/to/RekoSoft' >> ~/.bashrc
 ```
 
-Restart Claude Code afterwards. Asking "what skills do you have?" should list `leap-reconstruction`. To update the
-skill later, run `git pull` in the skill folder.
+Or clone it into `.claude/skills/leap-reconstruction` of one project to use it only there (and to share it with that
+project's collaborators). Restart Claude Code afterwards. Asking "what skills do you have?" should list
+`leap-reconstruction`. To update the skill later, run `git pull` in its folder.
+
+Check the bundled pipeline (it needs no GPU for this):
+
+```
+conda run -n leap python ~/.claude/skills/leap-reconstruction/scripts/reconstruct.py --print-schema
+```
 
 ### Fewer permission prompts (optional)
 
-Claude asks before every command it runs. To allow the reconstruction commands without asking, add them to
-`.claude/settings.local.json` in the RekoSoft folder (or `~/.claude/settings.json` for all projects). Adjust the
-script path to where you cloned the skill:
+Claude asks before every command it runs. To allow the skill's scripts without asking, add a rule to
+`~/.claude/settings.json` (all projects) or `.claude/settings.local.json` of a project, with the absolute path of the
+skill's `scripts` folder:
 
 ```json
 {
   "permissions": {
     "allow": [
-      "Bash(conda run -n Rekosoft python reconstruction_cli.py:*)",
-      "Bash(conda run -n Rekosoft python .claude/skills/leap-reconstruction/scripts/:*)"
+      "Bash(conda run -n leap python /home/me/.claude/skills/leap-reconstruction/scripts/:*)"
     ]
   }
 }
 ```
-
-### GPU workers (optional)
-
-To reconstruct on several computers, set up the RekoSoft workers and a cluster file as described in RekoSoft's
-`docker/README.md`. Then set `RECOSOFT_TOKEN` (and `RECOSOFT_CLUSTER`) in the environment that Claude Code runs in.
-The skill adds `--cluster` to long runs when you ask for it.
 
 ## Try it
 
@@ -113,11 +113,21 @@ Claude should go through the steps listed at the top: inspect the folder, write 
 centre of rotation, preview and look at a few slices, then run the full reconstruction. Its report gives the output
 folder, the voxel size and what it assumed.
 
+The scripts also work on their own, without Claude: `python scripts/reconstruct.py --help`.
+
+## Relation to RekoSoft
+
+The reconstruction JSON is RekoSoft's format, so a file written by the skill opens in the RekoSoft GUI and a file
+saved by the GUI runs here. Over the same data, the bundled pipeline gives the same volumes as RekoSoft's
+`reconstruction_cli.py` (bit-identical for cone-beam scans; helical scans differ only by float rounding, below 1e-4 of
+the value range). It leaves out what needs more than LEAP: the TIGRE and ASTRA libraries, beam-hardening calibration,
+dictionary denoising, the GUI and reconstruction distributed over several GPU computers. A JSON that uses one of these
+is rejected with a message saying so.
+
 ## Maintaining it
 
-The skill relies on RekoSoft's CLI and JSON schema: `tasks/reconstruction_config.py` and
-`utils/ReconstructionDictionaryDescription.md`. When options or defaults change there, update these sections of
-`SKILL.md`:
+`scripts/leaprecon/config.py` follows RekoSoft's `tasks/reconstruction_config.py` (schema version 1). When the format
+changes there, port the change and update `references/config-reference.md` and these sections of `SKILL.md`:
 
 - "Conventions that cause mistakes"
 - "Choosing the algorithm"
@@ -126,4 +136,5 @@ The skill relies on RekoSoft's CLI and JSON schema: `tasks/reconstruction_config
 ## License
 
 MIT License, the same as LEAP's; see `LICENSE`. LEAP itself is © LLNS, LLC and other LEAP Project Developers, under
-its own MIT license; this skill only calls it and does not include any of its code.
+its own MIT license; this skill only calls it and does not include any of its code. The pipeline in
+`scripts/leaprecon` is derived from RekoSoft (same authors) and is published here under the MIT License.

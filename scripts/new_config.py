@@ -1,4 +1,4 @@
-"""Scaffolds a RekoSoft reconstruction JSON from a folder of projection images.
+"""Scaffolds a reconstruction JSON (RekoSoft's format) from a folder of projection images.
 
     python new_config.py <projection dir> --inspect
     python new_config.py <projection dir> -o scan.json --sod 120 --sdd 800 --pixel 0.1 [options]
@@ -17,11 +17,9 @@ import os
 import re
 import sys
 
-import _rekosoft  # noqa: F401 - puts the repository on sys.path
-
 import numpy as np
 
-from tasks import reconstruction_config as rc
+from leaprecon import config as rc
 
 IMAGE_FORMATS = {".tif": "TIFF", ".tiff": "TIFF", ".png": "PNG", ".bmp": "BMP", ".jpg": "JPEG", ".jpeg": "JPEG"}
 DARK = re.compile(r"(^|[_\-. ])(dark|black|offset|di)([_\-. 0-9]|$)", re.I)
@@ -83,9 +81,9 @@ def main():
     p.add_argument("--no-calibration", action="store_true", help="ignore dark/bright images")
     p.add_argument("--attenuation", action="store_true",
                    help="the images already are attenuation (line integrals): no -log conversion")
-    p.add_argument("--library", choices=rc.LIBRARIES, default="LEAP")
-    p.add_argument("--algorithm", default="FBP")
-    p.add_argument("--output-dir", default="", help="Result.TempFolder: where the slices are written")
+    p.add_argument("--algorithm", default="FBP", choices=list(rc.ALGORITHM_PARAMETERS["LEAP"]))
+    p.add_argument("--output-dir", default="",
+                   help="Result.TempFolder: where the slices are written (relative = to the JSON's folder)")
     args = p.parse_args()
 
     folder = os.path.abspath(args.folder)
@@ -121,9 +119,9 @@ def main():
 
     cfg = rc.default_config()
     output = os.path.abspath(args.output or os.path.join(folder, "reconstruction.json"))
-    cfg["Approach"].update(SystemGeometry="Helix cone beam" if helical else "Cone beam", Library=args.library,
+    cfg["Approach"].update(SystemGeometry="Helix cone beam" if helical else "Cone beam", Library="LEAP",
                            Algorithm={"Type": args.algorithm,
-                                      "Parameters": rc.default_algorithm_parameters(args.library, args.algorithm)},
+                                      "Parameters": rc.default_algorithm_parameters("LEAP", args.algorithm)},
                            Log=not args.attenuation)
     data_types = {"uint16": "16 bit unsigned", "int16": "16 bit signed", "uint32": "32 bit unsigned",
                   "int32": "32 bit signed", "float32": "32 bit float", "float64": "64 bit float"}
@@ -143,7 +141,7 @@ def main():
                            h_offset_u="px", AngularSection=args.angular_section, AngularOffset=args.angular_offset,
                            RotationDirection=args.direction, HelicalPitch=args.pitch)
     cfg["Result"].update(VoxelSize=[voxel_xy, voxel_xy, voxel_z], TempFolder=args.output_dir)
-    from tasks.libs.leap_local import default_grid_shape
+    from leaprecon.geometry import default_grid_shape
     nx, ny, nz = default_grid_shape(cfg)
     cfg["Result"]["ROI"] = {"x": [0, nx], "y": [0, ny], "z": [0, nz]}
     cfg["Geometry"]["voxels_xyz"] = [nx, ny, nz]

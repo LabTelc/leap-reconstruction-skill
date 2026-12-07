@@ -1,8 +1,8 @@
 # LEAP directly from Python
 
-Read this only when the user wants their own LEAP script instead of the RekoSoft pipeline (`reconstruction_cli.py`).
-The pipeline's own LEAP code is in `tasks/libs/leap_local.py` (geometry from the JSON) and
-`tasks/reconstruction.py` (`leap_reconstruction_module`); copy its conventions rather than reinventing them.
+Read this only when the user wants their own LEAP script instead of the bundled pipeline (`scripts/reconstruct.py`).
+The pipeline's own LEAP code is in `scripts/leaprecon/geometry.py` (geometry from the JSON) and
+`scripts/leaprecon/pipeline.py` (`run_leap_algorithm`, `plan_slabs`); copy its conventions rather than reinventing them.
 Signatures below are those of the installed LEAP (1.26); check with `inspect.signature` if the version differs.
 
 ## Data layout and units
@@ -31,10 +31,10 @@ leapct.print_parameters()
 leapct.sketch_system()                                    # matplotlib drawing: check before reconstructing
 ```
 
-- `helicalPitch` is in **mm per radian** (RekoSoft converts its mm/turn: pitch / 2π, sign by the angle order).
+- `helicalPitch` is in **mm per radian** (the pipeline converts the JSON's mm/turn: pitch / 2π, sign by the angle order).
   LEAP centres the helix on the angle array, so removing views shifts the modelled source along z
-  (see `restrict_helical_views` in `leap_local.py`).
-- Rotation direction: RekoSoft passes reversed angles for counterclockwise scans (`get_angles_from_parameters`).
+  (see `restrict_helical_views` in `leaprecon/geometry.py`).
+- Rotation direction: the pipeline passes reversed angles for counterclockwise scans (`get_angles_from_parameters`).
 - Other geometries: `set_parallelbeam(numAngles, numRows, numCols, pixelHeight, pixelWidth, centerRow, centerCol,
   phis)`, `set_fanbeam(..., sod, sdd, tau)`, `set_modularbeam(...)`; curved detector: `set_curvedDetector()`.
 
@@ -82,4 +82,4 @@ leapct.set_GPU(0); leapct.set_GPUs([0, 1])
 A volume of `numX × numY × numZ` float32 needs 4 bytes per voxel on the GPU and in RAM, the projections
 `4 × numAngles × numRows × numCols` bytes. For data larger than the GPU, reconstruct z-slabs: set the volume to the
 slab (`set_volume(..., offsetZ=...)`), restrict the detector rows to `rowRangeNeededForBackprojection()`
-(adjusting `centerRow`), and reconstruct each slab — this is what RekoSoft's `plan_slabs` does.
+(adjusting `centerRow`), and reconstruct each slab — this is what `plan_slabs` in `leaprecon/pipeline.py` does.

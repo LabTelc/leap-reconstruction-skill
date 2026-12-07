@@ -4,32 +4,16 @@
     python estimate_geometry.py scan.json --tilt          # also the detector tilt
     python estimate_geometry.py scan.json --tilt --write  # store the results in the JSON
 
-Uses the rows around the detector centre (as the GUI's "estimate" buttons do) and LEAP's find_centerCol /
-estimate_tilt. The offset is printed in pixels, the unit of Geometry.h_offset with h_offset_u "px". Needs a GPU.
+Uses the rows around the detector centre and LEAP's find_centerCol / estimate_tilt. The offset is printed in pixels,
+the unit of Geometry.h_offset with h_offset_u "px". Needs a GPU. Unreliable for helical scans: use sweep.py there.
 """
 import argparse
-import contextlib
 import json
 import logging
 import sys
-import types
 
-import _rekosoft  # noqa: F401 - puts the repository on sys.path
-
-from tasks import reconstruction_config as rc
-
-
-def make_cache():
-    from leapctype import tomographicModels
-
-    class LockableModel(tomographicModels):
-        def locked(self):  # the GUI's thread-safe wrapper has this; nothing to lock here
-            return contextlib.nullcontext()
-
-    from reconstruction_cli import CliCache
-    cache = CliCache()
-    cache.tm = LockableModel()
-    return cache
+from leaprecon import config as rc
+from reconstruct import build_config
 
 
 def main():
@@ -41,26 +25,25 @@ def main():
     args = p.parse_args()
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.WARNING, format="%(message)s")
 
-    from reconstruction_cli import build_config, CliController
-    from tasks.corrections import task_find_center_col, task_estimate_tilt
-    cfg, _ = build_config(types.SimpleNamespace(config=args.config, root_path=None, output=None, dtype=None,
-                                                set=[]))
+    cfg, _ = build_config(args.config)
     errors, _ = rc.validate(cfg, check_files=True)
     if errors:
         sys.exit("The configuration is invalid:\n  " + "\n  ".join(errors))
     geometry = cfg["Geometry"]
     print(f"Current: h_offset {geometry['h_offset']} {geometry['h_offset_u']}, tilt {geometry['tilt']} deg")
+    if cfg["Approach"]["SystemGeometry"] == "Helix cone beam":
+        print("Note: LEAP's estimate is unreliable for helical scans; check it with sweep.py")
 
-    controller = CliController()
+    from leaprecon.pipeline import estimate_tilt, find_center_col
     # The estimate is relative to the detector centre, so start from an unshifted, untilted detector
     probe = json.loads(json.dumps(cfg))
     probe["Geometry"].update(h_offset=0.0, h_offset_u="px", tilt=0.0)
-    offset = float(task_find_center_col(controller, make_cache(), probe))
+    offset = float(find_center_col(probe))
     print(f"Centre of rotation: h_offset {offset:.2f} px")
     tilt = None
     if args.tilt:
         probe["Geometry"]["h_offset"] = offset
-        tilt = float(task_estimate_tilt(controller, make_cache(), probe))
+        tilt = float(estimate_tilt(probe))
         print(f"Detector tilt: {tilt:.3f} deg")
 
     if args.write:
