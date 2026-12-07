@@ -56,7 +56,7 @@ start it in the RekoSoft folder, and the scripts find RekoSoft by themselves:
 
 ```
 cd RekoSoft
-git clone https://github.com/<you>/leap-reconstruction-skill.git .claude/skills/leap-reconstruction
+git clone https://github.com/LabTelc/leap-reconstruction-skill.git .claude/skills/leap-reconstruction
 ```
 
 **B. For all your projects (personal skill).** Clone the skill into your personal skills folder and tell it where
@@ -65,14 +65,14 @@ RekoSoft is.
 Windows (PowerShell):
 
 ```powershell
-git clone https://github.com/<you>/leap-reconstruction-skill.git $HOME\.claude\skills\leap-reconstruction
+git clone https://github.com/LabTelc/leap-reconstruction-skill.git $HOME\.claude\skills\leap-reconstruction
 [Environment]::SetEnvironmentVariable("REKOSOFT_ROOT", "C:\path\to\RekoSoft", "User")
 ```
 
 Linux / macOS:
 
 ```bash
-git clone https://github.com/<you>/leap-reconstruction-skill.git ~/.claude/skills/leap-reconstruction
+git clone https://github.com/LabTelc/leap-reconstruction-skill.git ~/.claude/skills/leap-reconstruction
 echo 'export REKOSOFT_ROOT=/path/to/RekoSoft' >> ~/.bashrc
 ```
 
