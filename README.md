@@ -122,3 +122,8 @@ The skill relies on RekoSoft's CLI and JSON schema: `tasks/reconstruction_config
 - "Conventions that cause mistakes"
 - "Choosing the algorithm"
 - "Diagnosing a reconstruction"
+
+## License
+
+MIT License, the same as LEAP's; see `LICENSE`. LEAP itself is © LLNS, LLC and other LEAP Project Developers, under
+its own MIT license; this skill only calls it and does not include any of its code.
